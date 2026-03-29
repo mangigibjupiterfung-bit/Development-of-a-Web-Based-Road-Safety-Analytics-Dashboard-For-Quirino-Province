@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>User Dashboard</title>
+
+    <!-- STYLES -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <!-- LIBS -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+
+    <style>
+        .page { display: none; }
+        .page.active { display: block; }
+    </style>
+
+    <script>
+        function showSection(id) {
+            document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+            document.getElementById(id)?.classList.add("active");
+        }
+
+        function toggleSidebar() {
+            document.querySelector(".sidebar").classList.toggle("collapsed");
+        }
+    </script>
+</head>
+
+<body class="dark-ui">
+
+<div class="app-layout futuristic-layout">
+
+    <!-- ================= SIDEBAR ================= -->
+    <aside class="sidebar futuristic-sidebar">
+        <button class="toggle-btn" onclick="toggleSidebar()">☰</button>
+
+        <h3 class="sidebar-title">USER</h3>
+
+        <a onclick="showSection('dashboard')">
+            <i class="fa-solid fa-table-columns"></i><span>Dashboard</span>
+        </a>
+        <a onclick="showSection('records')">
+            <i class="fa-solid fa-database"></i><span>Records</span>
+        </a>
+        <a onclick="showSection('upload')">
+            <i class="fa-solid fa-upload"></i><span>Data Entry</span>
+        </a>
+        <a href="/logout" class="danger">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i><span>Logout</span>
+        </a>
+    </aside>
+
+    <!-- ================= MAIN ================= -->
+    <main class="content futuristic-content">
+
+        <!-- ================= DASHBOARD ================= -->
+        <section id="dashboard" class="page active">
+
+            <header class="dashboard-header">
+                <h1>Welcome, <span class="accent">{{ session["user"] }}</span></h1>
+                <p class="muted">Overview of your submitted accident data</p>
+
+                <form method="get" class="date-filter-form">
+                    <label>From: <input type="date" name="start_date" value="{{ request.args.get('start_date','') }}"></label>
+                    <label>To: <input type="date" name="end_date" value="{{ request.args.get('end_date','') }}"></label>
+                    <button type="submit" class="btn-neon">Apply Filter</button>
+                    {% if request.args.get('start_date') or request.args.get('end_date') %}
+                        <a href="{{ request.path }}" class="btn-neon">Clear</a>
+                    {% endif %}
+                </form>
+                <p></p>
+            </header>
+
+            <div class="kpi-grid">
+                <div class="dashboard-card"><h3>Total Reports</h3><h2>{{ total_accidents }}</h2></div>
+                <div class="dashboard-card"><h3>Locations Covered</h3><h2>{{ total_locations }}</h2></div>
+                <div class="dashboard-card"><h3>Total Casualties</h3><h2>{{ total_casualties }}</h2></div>
+                <div class="dashboard-card"><h3>Most Dangerous Hour</h3><h2>{{ most_dangerous_hour }}</h2></div>
+            </div>
+
+            {% if not no_data %}
+            <div class="dashboard-grid">
+                <div class="dashboard-grid top-row">
+                    <div class="dashboard-card wide">
+                        <h3>Accidents per Barangay</h3>
+                    <canvas id="barangayChart"></canvas>
+                    {% if barangay_risk %}
+                        <p class="chart-report">
+                            🌦️ Most accidents heppens in: 
+                            <b>{{ (barangay_risk|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                            ({{ (barangay_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                        </p>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Second row: 3 equal columns -->
+                <div class="dashboard-grid second-row">
+                    <div class="dashboard-card">
+                        <h3>Day vs Night Accidents</h3>
+                        <canvas id="dayNightChart"></canvas>
+                        {% if day_night_risk %}
+                        <p class="chart-report">
+                            🌗 Most accidents during: 
+                            <b>{{ (day_night_risk|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                            ({{ (day_night_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                        </p>
+                        {% endif %}
+                    </div>
+
+                    <div class="dashboard-card">
+                        <h3>Driver Age Group Risk</h3>
+                        <canvas id="ageChart"></canvas>
+                        {% if age_risk %}
+                        <p class="chart-report">
+                            👤 Most involved: 
+                            <b>{{ (age_risk|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                            ({{ (age_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                        </p>
+                        {% endif %}
+                    </div>
+
+                    <div class="dashboard-card">
+                        <h3>Weather Risk</h3>
+                        <canvas id="weatherChart"></canvas>
+                        {% if weather_risk %}
+                        <p class="chart-report">
+                            🌦️ Most accidents during: 
+                            <b>{{ (weather_risk|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                            ({{ (weather_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                        </p>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="dashboard-grid top-row">
+            <div class="dashboard-card">
+                    <h3>Accident count per Vehicles Involved</h3>
+                    <canvas id="vehiclesInvolvedChart"></canvas>
+
+                    {% if vehicles_involved_risk %}
+                        <p class="chart-report">
+                            Vehicle involved with most accidents is:
+                            <b>
+                                {{ (vehicles_involved_risk|dictsort(by='value', reverse=True)|first)[0] }}
+                            </b>
+                            ({{ (vehicles_involved_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                        </p>
+                    {% endif %}
+                    
+                </div>
+            </div>
+            <div class="dashboard-grid third-row">
+
+                <div class="dashboard-card">
+                    <h3>Accident per Vehicle Category</h3>
+                    <canvas id="vehicleCategoryChart"></canvas>
+
+                    {% if vehicle_category_risk %}
+                        <p class="chart-report">
+                            📊Car category with most accident involvement is:
+                            <b>
+                                {{ (vehicles_involved_risk|dictsort(by='value', reverse=True)|first)[0] }}
+                            </b>
+                            ({{ (vehicles_involved_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                            .
+                        </p>
+                    {% endif %}
+                </div>
+
+                <div class="dashboard-card">
+                    <h3>Sum of vehicles invovle per accident.</h3>
+                    <canvas id="totalVehiclesChart"></canvas>
+
+                    {% if total_vehicles_dist %}
+                        <p class="chart-report">
+                            📊 Most road accident involves 
+                            <b>
+                                {{ (total_vehicles_dist|dictsort(by='value', reverse=True)|first)[0] }}
+                            </b>
+                            ({{ (total_vehicles_dist|dictsort(by='value', reverse=True)|first)[1] }})
+                            cars.
+                        </p>
+                    {% endif %}
+                </div>
+
+                <div class="dashboard-card wide">
+                    
+                        <h3>Monthly Accident Trend</h3>
+                        <canvas id="monthlyChart"></canvas>
+                        {% if monthly_trend %}
+                        <p class="chart-report">
+                            📊 Peak month: 
+                            <b>{{ (monthly_trend|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                            ({{ (monthly_trend|dictsort(by='value', reverse=True)|first)[1] }} cases)
+                        </p>
+                        {% endif %}
+                </div>
+                <div class="dashboard-card">
+                        <h3>Accidents by Hour</h3>
+                        <canvas id="hourlyAccidentChart"></canvas>
+
+                        {% if hourly_accidents %}
+                            <p class="chart-report">
+                                🕒 Peak hour:
+                                <b>
+                                    {{ (hourly_accidents|sort(attribute='count',reverse=True)|first).hour }}:00
+                                </b>
+                            </p>
+                        {% endif %}
+                    </div>
+
+                    <div class="dashboard-card">
+                        <h3>Casualties by Hour</h3>
+                        <canvas id="hourlyCasualtyChart"></canvas>
+
+                        {% if hourly_casualties %}
+                            <p class="chart-report alert">
+                                🚑 Highest casualties at
+                                <b>
+                                    {{ (hourly_casualties|sort(attribute='casualties',reverse=True)|first).hour }}:00
+                                </b>
+                            </p>
+                        {% endif %}
+                    </div>
+    
+                <div class="dashboard-card wide">
+                    <h3>Road Type Risk</h3>
+                    <canvas id="roadTypeChart"></canvas>
+                    {% if road_type_risk %}
+                    <p class="chart-report">
+                        🛣️ Highest risk: 
+                        <b>{{ (road_type_risk|dictsort(by='value', reverse=True)|first)[0] }}</b>
+                        ({{ (road_type_risk|dictsort(by='value', reverse=True)|first)[1] }})
+                    </p>
+                    {% endif %}
+                </div>
+                    
+                {% else %}
+                    <p class="muted">Not enough data to generate analytics.</p>
+            
+            {% endif %}
+
+            <!-- ================= BARANGAY IMPACT ================= -->
+            <div class="dashboard-card wide">
+                <h3>High-Impact Barangays (by Casualties)</h3>
+                <ul class="rank-list">
+                    {% for b, c in barangay_impact.items () %}
+                    <li><strong>{{ b }}</strong><span>{{ c }} casualties</span></li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+             <!-- ================= INSIGHTS ================= -->
+                <div class="dashboard-card wide highlight">
+                    <h3>System Insights</h3>
+                    <ul>
+                        <li>⚠️ Peak accident hour: <b>{{ most_dangerous_hour }}</b></li>
+                        <li>🚑 Total casualties: <b>{{ total_casualties }}</b></li>
+                        <li>🌦️ Weather significantly affects accident rates</li>
+                        <li>👮 Patrol deployment recommended during peak hours</li>
+                    </ul>
+        </section>
+
+        <!-- ================= RECORDS ================= -->
+        <section id="records" class="page">
+            <header class="dashboard-header">
+                <h2>My Accident Reports</h2>
+                <p class="muted">All records you’ve submitted</p>
+            </header>
+
+            <div class="dashboard-card wide table-card">
+                <div class="table-container">
+                    <table class="dashboard-table">
+                        <thead>
+                            <tr>
+                                <th>Municipality</th>
+                                <th>Barangay</th>
+                                <th>Date</th>
+                                <th>Day/Night</th>
+                                <th>Hour</th>
+                                <th>Weather</th>
+                                <th>Road</th>
+                                <th>Light</th>
+                                <th>Road Type</th>
+                                <th>Accident</th>
+                                <th>Age Group</th>
+                                <th>Casualties</th>
+                                <th>Sum Vehicle Involve</th>
+                                <th>Vehicle Type</th>
+                                <th>Vehicle Category</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for a in my_accidents %}
+                            <tr>
+                                <td>{{ a.municipality }}</td>
+                                <td>{{ a.barangay }}</td>
+                                <td>{{ a.date }}</td>
+                                <td>{{ a.day_night }}</td>
+                                <td>{{ a.time_of_day_hour }}</td>
+                                <td>{{ a.weather_conditions }}</td>
+                                <td>{{ a.road_conditions }}</td>
+                                <td>{{ a.light_conditions }}</td>
+                                <td>{{ a.type_of_road }}</td>
+                                <td>{{ a.type_of_accident }}</td>
+                                <td>{{ a.driver_age_group }}</td>
+                                <td>{{ a.num_casualties }}</td>
+                                <td>{{ a.total_vehicles }}</td>
+                                <td>{{ a.vehicles_involved }}</td>
+                                <td>{{ a.vehicle_category }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="12">No records found.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= UPLOAD ================= -->
+        <section id="upload" class="page">
+            <header class="dashboard-header">
+                <h2>Data Entry</h2>
+                <p class="muted">Accident Data entry</p>
+            </header>
+
+            <div class="dashboard-card wide">
+                <form method="POST" action="/user/upload" class="upload-form">
+                    <input name="municipality" value="{{ session.user }}"readonly>
+                    <input name="barangay" placeholder="Barangay">
+                    <input type="date" name="date" required>
+                    <select name="day_night">
+                        <option value="" disabled selected hidden>
+                            Day/Night
+                        </option>
+                        <option>Day</option>
+                        <option>Night</option>
+                    </select>
+                    <input type="number" name="time_of_day_hour" min="0" max="23"placeholder="Hour">
+                    <select name="weather_conditions">
+                        <option value="" disabled selected hidden>
+                            Weather Condition
+                        </option>
+                        <option>Sunny</option>
+                        <option>Rainy</option>
+                        <option>Windy</option>
+                    </select>
+
+                    <select name="road_conditions">
+                        <option value="" disabled selected hidden>
+                            Road Condition
+                        </option>
+                        <option>Asphalt/Concrete</option>
+                        <option>Uneven/Damaged Surfaces</option>
+                        <option>Loose Surfaces</option>
+                        <option>Dry</option>
+                        <option>Wet</option>
+                    </select>
+                    
+                    <select name="light_conditions">
+                        <option value="" disabled selected hidden>
+                            Lighting Condition
+                        </option>
+                        <option>Clear</option>
+                        <option>Dim</option>
+                        <option>Dark</option>
+                        <option>Dawn</option>
+                    </select>
+                    
+                    <select name="type_of_road">
+                        <option value="" disabled selected hidden>
+                            Road Type
+                        </option>
+                        <option>National Road</option>
+                        <option>Provincial Road</option>
+                        <option>Municipal Road</option>
+                        <option>Barangay Road</option>
+                    </select>
+                   
+                    <select name="type_of_accident">
+                        <option value="" disabled selected hidden>
+                            Accident Type
+                        </option>
+                        <option>Rear-End Collisions</option>
+                        <option>Head-On Collisions</option>
+                        <option>Sideswipe Accidents</option>
+                        <option>Single-Vehicle Accidents</option>
+                        <option>Rollover Accidents</option>
+                        <option>Multi-Vehicle Collisions/Pile-ups</option>
+                    </select>
+                    <select name="driver_age_group">
+                        <option value="" disabled selected hidden>
+                            Driver Age Group
+                        </option>
+                        <option>Child</option>
+                        <option>Teen</option>
+                        <option>Adult</option>
+                        <option>Old</option>
+                    </select>
+                    <input type="number" name="num_casualties" min="0"placeholder="Total Casualties">
+                    <div class="vehicle-group">
+                        <label>Vehicle Category</label>
+                        <select id="categorySelect" multiple class="select2">
+                        <option value="Tric">Tric</option>
+                        <option value="Car">Car</option>
+                        <option value="Motorcycle">Motorcycle</option>
+                        </select>
+
+                    <br><br>
+
+                        <label>Vehicles Involved</label>
+                        <select id="vehicleSelect" multiple class="select2">
+                        </select>
+
+                        <!-- Hidden inputs sent to Flask -->
+                        <input type="hidden" name="categories" id="categoriesHidden">
+                        <input type="hidden" name="vehicles" id="vehiclesHidden">
+                        <input type="hidden" name="total_vehicles" id="totalHidden">
+                        
+                        <p>Total Vehicles: <span id="totalDisplay">0</span></p>
+                    </div>
+
+                    <button class="btn-neon">Submit</button>
+                </form>
+            </div>
+            <header class="dashboard-header">
+                <h2>Import Accident Data</h2>
+                <p class="muted">CSV / Excel</p>
+            </header>
+
+            <div class="dashboard-card wide">
+                <form method="POST" action="{{ url_for('import_accidents') }}" enctype="multipart/form-data">
+                    <input type="file" name="file" required>
+                    <button class="btn-neon">Import</button>
+                </form>
+            </div>
+        </section>
+
+    </main>
+</div>
+
+{% if not no_data %}
+<script>
+$(document).ready(function() {
+    $('.select2').select2({
+        width: '100%',
+        placeholder: "Select...",
+        allowClear: true
+    });
+});
+
+const vehicleData = {
+    "Tric": ["Kulong-kulong", "Tricycle Standard"],
+    "Car": ["Sedan", "Hatchback", "Coupe","SUV", "Pickup", "Van","Truck", "Bus", "Motorcycle","Electric", "Hybrid", "Other"],
+    "Motorcycle": ["Standard", "Sport","Cruiser", "Touring","Adventure", "Dual-Sport","Dirt Bike", "Scooter","Electric", "Other"]
+};
+
+
+function updateVehicles() {
+    let selectedCategories = $('#categorySelect').val() || [];
+
+    $('#categoriesHidden').val(selectedCategories.join(", "));
+
+    let vehicleSelect = $('#vehicleSelect');
+    vehicleSelect.empty();
+
+    selectedCategories.forEach(cat => {
+        vehicleData[cat].forEach(vehicle => {
+            let option = new Option(vehicle, vehicle, false, false);
+            vehicleSelect.append(option);
+        });
+    });
+
+    vehicleSelect.trigger('change');
+    updateSummary();
+}
+
+function updateSummary() {
+    let selectedVehicles = $('#vehicleSelect').val() || [];
+
+    $('#vehiclesHidden').val(selectedVehicles.join(", "));
+    $('#totalHidden').val(selectedVehicles.length);
+    $('#totalDisplay').text(selectedVehicles.length);
+}
+
+$('#categorySelect').on('change', updateVehicles);
+$('#vehicleSelect').on('change', updateSummary);
+</script>
+
+<script>
+/* =====================================================
+   GLOBAL CHART SETTINGS
+===================================================== */
+Chart.defaults.plugins.tooltip.enabled = true;
+Chart.defaults.interaction.mode = "nearest";
+Chart.defaults.interaction.intersect = false;
+Chart.defaults.responsive = true;
+Chart.defaults.maintainAspectRatio = false;
+
+
+/* =====================================================
+   SAFE CONTEXT HELPER
+===================================================== */
+function getCtx(id) {
+    const el = document.getElementById(id);
+    return el ? el.getContext("2d") : null;
+}
+
+
+/* =====================================================
+   ARRAY AWARE COUNTER (FIXED)
+===================================================== */
+function countArray(arr) {
+    return arr.reduce((acc, val) => {
+        if (!val) return acc;
+
+        // comma-separated string
+        if (typeof val === "string") {
+            val.split(",").map(v => v.trim()).forEach(item => {
+                if (!item) return;
+                acc[item] = (acc[item] || 0) + 1;
+            });
+        }
+
+        // already array
+        else if (Array.isArray(val)) {
+            val.forEach(item => {
+                if (!item) return;
+                acc[item] = (acc[item] || 0) + 1;
+            });
+        }
+
+        // single value
+        else {
+            acc[val] = (acc[val] || 0) + 1;
+        }
+
+        return acc;
+    }, {});
+}
+
+
+/* =====================================================
+   DATA (FIXED DEFAULTS)
+===================================================== */
+const monthlyTrend     = {{ monthly_trend|default({})|tojson }};
+const dayNightRisk     = {{ day_night_risk|default({})|tojson }};
+const roadTypeRisk     = {{ road_type_risk|default({})|tojson }};
+const weatherRisk      = {{ weather_risk|default({})|tojson }};
+const ageRisk          = {{ age_risk|default({})|tojson }};
+const hourlyAccidents  = {{ hourly_accidents|default([])|tojson }};
+const hourlyCasualties = {{ hourly_casualties|default([])|tojson }};
+const barangayRisk     = {{ barangay_risk|default({})|tojson }};
+
+const vehicleCategoryRisk = {{ vehicle_category_risk|default([])|tojson }};
+const vehiclesInvolvedRisk = {{ vehicles_involved_risk|default([])|tojson }};
+const totalVehiclesDist  = {{ total_vehicles_dist|default({})|tojson }};
+
+
+/* =====================================================
+   HOURLY ACCIDENTS
+===================================================== */
+if (hourlyAccidents.length) {
+    const ctx = getCtx("hourlyAccidentChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "line",
+            data: {
+                labels: hourlyAccidents.map(d => `${d.hour}:00`),
+                datasets: [{
+                    label: "Accidents",
+                    data: hourlyAccidents.map(d => d.count),
+                    tension: 0.3
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   MONTHLY TREND
+===================================================== */
+if (Object.keys(monthlyTrend).length) {
+    const ctx = getCtx("monthlyChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "line",
+            data: {
+                labels: Object.keys(monthlyTrend),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(monthlyTrend),
+                    tension: 0.3
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   HOURLY CASUALTIES
+===================================================== */
+if (hourlyCasualties.length) {
+    const ctx = getCtx("hourlyCasualtyChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "line",
+            data: {
+                labels: hourlyCasualties.map(d => `${d.hour}:00`),
+                datasets: [{
+                    label: "Casualties",
+                    data: hourlyCasualties.map(d => d.casualties),
+                    tension: 0.3
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   AGE GROUP
+===================================================== */
+if (Object.keys(ageRisk).length) {
+    const ctx = getCtx("ageChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(ageRisk),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(ageRisk)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   DAY VS NIGHT
+===================================================== */
+if (Object.keys(dayNightRisk).length) {
+    const ctx = getCtx("dayNightChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "doughnut",
+            data: {
+                labels: Object.keys(dayNightRisk),
+                datasets: [{
+                    data: Object.values(dayNightRisk)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   ROAD TYPE
+===================================================== */
+if (Object.keys(roadTypeRisk).length) {
+    const ctx = getCtx("roadTypeChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(roadTypeRisk),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(roadTypeRisk)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   WEATHER
+===================================================== */
+if (Object.keys(weatherRisk).length) {
+    const ctx = getCtx("weatherChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "doughnut",
+            data: {
+                labels: Object.keys(weatherRisk),
+                datasets: [{
+                    data: Object.values(weatherRisk)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   BARANGAY
+===================================================== */
+if (Object.keys(barangayRisk).length) {
+    const ctx = getCtx("barangayChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(barangayRisk),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(barangayRisk)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   VEHICLE CATEGORY (ARRAY FIXED)
+===================================================== */
+const vehicleCategoryCounts = countArray(vehicleCategoryRisk);
+
+if (Object.keys(vehicleCategoryCounts).length) {
+    const ctx = getCtx("vehicleCategoryChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "doughnut",
+            data: {
+                labels: Object.keys(vehicleCategoryCounts),
+                datasets: [{
+                    data: Object.values(vehicleCategoryCounts)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   TOTAL VEHICLES PER ACCIDENT
+===================================================== */
+if (Object.keys(totalVehiclesDist).length) {
+    const ctx = getCtx("totalVehiclesChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(totalVehiclesDist),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(totalVehiclesDist)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   VEHICLES INVOLVED (ARRAY FIXED)
+===================================================== */
+const vehiclesInvolvedCounts = countArray(vehiclesInvolvedRisk);
+
+if (Object.keys(vehiclesInvolvedCounts).length) {
+    const ctx = getCtx("vehiclesInvolvedChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(vehiclesInvolvedCounts),
+                datasets: [{
+                    label: "Accidents",
+                    data: Object.values(vehiclesInvolvedCounts)
+                }]
+            }
+        });
+    }
+}
+
+
+/* =====================================================
+   SIDEBAR
+===================================================== */
+function toggleSidebar() {
+    document.body.classList.toggle("sidebar-collapsed");
+}
+</script>
+
+{% endif %}
+
+</body>
+</html>
